@@ -1,0 +1,31 @@
+{
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@supabase/supabase-js": "^2.120.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "^3.14.31",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "date-fns": "^4.4.0",
+    "fflate": "^0.8.3",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "xlsx": "^0.18.5",
+    "zustand": "^5.1.0"
+  },
+  "name": "lead-tracker",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "build:demo": "VITE_LEADDESK_MODE=demo vite build --outDir dist-demo"
+  }
+}

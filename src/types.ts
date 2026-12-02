@@ -1,0 +1,17 @@
+export type Priority = 'P1' | 'P2' | 'P3';
+export type Classification = 'MQL' | 'SQL' | 'WIN' | 'LOST';
+export type Role = 'Admin' | 'Manager' | 'Member';
+export type User = {id:string; name:string; role:Role; team:string; active:boolean; color:string; avatar?:string};
+export type Stage = {id:number; name:string; color:string; required:string[]};
+export type WorkLogEntry = {date:string; user:string; note:string; stage:number};
+export type ActivityType = 'Call'|'Meeting'|'Email'|'WhatsApp'|'Note'|'Stage change'|'Field change'|'Reminder done'|'Reminder snoozed';
+export type Activity = {id:string; type:ActivityType; date:string; user:string; summary:string; outcome?:string; nextStep?:string; mentions?:string[]; attachments?:(string|{name:string;path:string})[]};
+export type StageHistory = {stage:number; enteredAt:string; leftAt?:string; movedBy:string};
+export type Reminder = {id:string; lead:string; dueAt:string; ruleSource:Priority|'manual'; status:'pending'|'done'|'snoozed'|'missed'|'rescheduled'|'cancelled'; channel:'in-app'|'email'; completedAt?:string};
+export type Lead = {id:string;version?:number; name:string; company:string; designation:string; email:string; phone:string; source:string; dateAdded:string; workLog:WorkLogEntry[]; owner:string; responsible:string; priority:Priority; stage:number; classification:Classification; painPoint:string; expectedCycle:number; value:number; remarks:string; nextAction:string; nextFollowUp:string; interval:number|null; updatedAt:string; updatedBy:string; reason:string; tags:string[]; custom:Record<string,unknown>; activities:Activity[]; history:StageHistory[]; reminders:Reminder[]; snoozes:number; deletedAt?:string; closedAt?:string; requirements?:string[]};
+export type Rule={first:number;unit:'hours'|'days';repeat:number;escalate:number};
+export type Settings={company:string; timezone:string; currency:string; start:string; end:string; workingDays:number[]; expected:number; silence:number; postSale:number; won:number; reengage:number; snoozeLimit:number; memberOverride:boolean; memberImport:boolean; teamRead:boolean; digest:string; inApp:boolean; autoAssign:string; sources:string[]; lostReasons:string[]; winReasons:string[]; tags:string[]; customFields:{name:string;type:string;options?:string[]}[]; rules:Record<Priority,Rule>; automations:{id:string;trigger:string;condition:string;action:string;value:string;active:boolean}[]};
+export type Audit={id:string;lead:string;user:string;date:string;action:string;before?:string;after?:string};
+export type Filters=Record<string,string>;
+export type SavedView={id:string;name:string;owner:string;shared:boolean;filters:Filters;group:string;columns:string[];sort:string};
+export type ImportRecord={id:string;file:string;date:string;user:string;created:string[];updated:Lead[];skipped:number;undone?:boolean};

@@ -1,0 +1,14 @@
+project_id = "lead-tracker"
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5173"
+additional_redirect_urls = ["http://127.0.0.1:5173/**"]
+enable_signup = false
+
+[functions.workspace-create-user]
+verify_jwt = false
+
+
+[functions.workspace-register]
+verify_jwt = false
