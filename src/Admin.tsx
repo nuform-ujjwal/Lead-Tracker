@@ -46,10 +46,11 @@ export function Reports({leads,actions}:{leads:Lead[];actions:LeadActions}){
 export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
  const {users}=useLeadStore(),admin=actor().role==='Admin';
  const [modal,setModal]=useState(''),[target,setTarget]=useState<User|null>(null),[name,setName]=useState(''),[email,setEmail]=useState(''),[initialPassword,setInitialPassword]=useState(''),[inviting,setInviting]=useState(false),[inviteError,setInviteError]=useState(''),[connectionCode,setConnectionCode]=useState(''),[organizationCode,setOrganizationCode]=useState(''),[team,setTeam]=useState('Sales'),[role,setRole]=useState<User['role']>('Member'),[newOwner,setNewOwner]=useState('');
+ const [reservedLogin,setReservedLogin]=useState<{email:string;kind:'pending_invitation'|'archived_login'}>();
  const hasOrganizationCode=Boolean(organizationCode);
  const copyCode=(code:string)=>navigator.clipboard.writeText(code).then(()=>actions.notify('Code copied')).catch(()=>actions.notify('Copy the code shown above'));
  const unassigned=leads.filter(l=>isOpen(l)&&l.owner==='unassigned');
- const close=()=>{setModal('');setTarget(null);setName('');setEmail('');setInitialPassword('');setInviteError('');setConnectionCode('');setNewOwner('');};
+ const close=()=>{setModal('');setTarget(null);setName('');setEmail('');setInitialPassword('');setInviteError('');setReservedLogin(undefined);setConnectionCode('');setNewOwner('');};
  useEffect(()=>{
   if(!supabase||!admin)return;
   let active=true;
@@ -70,6 +71,21 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
  };
  const usersFor=users.filter(u=>!u.deleted_at&&(admin||u.team===actor().team));
  const hasOpenAssignments=Boolean(target&&leads.some(lead=>!lead.deletedAt&&isOpen(lead)&&(lead.owner===target.id||lead.responsible===target.id)));
+ const archivedLogin=reservedLogin?.kind==='archived_login';
+ const removeReservedLogin=async()=>{
+  if(!supabase||!admin||inviting||!reservedLogin)return;
+  setInviting(true);setInviteError('');
+  try{
+   const result=archivedLogin
+    ?await supabase.rpc('leaddesk_archived_login',{account_email:reservedLogin.email,remove:true})
+    :await supabase.rpc('leaddesk_pending_invitation',{account_email:reservedLogin.email,cancel:true});
+   if(result.error){setInviteError(result.error.message);return;}
+   setReservedLogin(undefined);setModal('invite');
+   if(result.data===true)actions.notify('You can now add this email.');
+   else setInviteError('The account has changed. Check the Team page before trying again.');
+  }catch{setInviteError('Could not remove the old login. Try again.');}
+  finally{setInviting(false);}
+ };
  const deleteMember=async()=>{
   if(!admin||!target||target.id===actor().id||hasOpenAssignments||inviting)return;
   setInviting(true);setInviteError('');
@@ -94,12 +110,18 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
  </div>}
  {unassigned.length>0&&<div className="pinned-note team-unassigned"><strong>Unassigned queue</strong><span>{unassigned.length} open leads need an owner.</span><Btn disabled={actor().role==='Member'} onClick={()=>actions.bulk(unassigned)}>Assign leads</Btn></div>}
  <Panel title="Team members" sub={usersFor.filter(u=>u.active).length+' active users'}><div className="table-scroll"><table className="standard-table"><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Open leads</th><th>Overdue</th><th>Win rate</th><th>Status</th><th>Actions</th></tr></thead><tbody>{usersFor.map(u=>{const own=leads.filter(l=>l.owner===u.id),open=own.filter(isOpen),closed=own.filter(l=>!isOpen(l));return <tr key={u.id}><td><Avatar id={u.id} named size={30}/></td><td>{admin&&u.id!==actor().id?<Select label={'Role for '+u.name} value={u.role} options={['Member','Manager','Admin']} onChange={role=>{set(s=>({users:s.users.map(p=>p.id===u.id?{...p,role:role as User['role']}:p)}));audit('Change role','',u.role,role);actions.notify('Role updated');}}/>:u.role}</td><td>{u.team}</td><td><div className="toolbar nowrap">{priorities.map(p=><span className="count-priority" key={p}><PriorityBadge value={p}/>{open.filter(l=>l.priority===p).length}</span>)}</div></td><td className={open.some(l=>status(l)==='Overdue')?'error':''}>{open.filter(l=>status(l)==='Overdue').length}</td><td>{closed.length?Math.round(closed.filter(l=>l.classification==='WIN').length/closed.length*100)+'%':'—'}</td><td><span className={'pill '+(u.active?'win':'lost')}>{u.active?'Active':'Inactive'}</span></td><td><Btn disabled={!admin||u.id===actor().id} onClick={()=>{if(!u.active){set(s=>({users:s.users.map(x=>x.id===u.id?{...x,active:true}:x)}));audit('Reactivate user','',undefined,u.name);actions.notify('User reactivated');}else{setTarget(u);setModal('deactivate');}}}>{u.active?'Deactivate':'Reactivate'}</Btn>{admin&&u.id!==actor().id&&<Btn kind="danger" onClick={()=>{setTarget(u);setInviteError('');setModal('delete-member');}}>Delete</Btn>}</td></tr>;})}</tbody></table></div></Panel>
- {modal==='invite'&&<Modal title="Add user" subtitle="Add a team member to this workspace." close={close}><div className="form-grid"><Field label="Full name"><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></Field>{sharedMode&&<><Field label="Company email"><input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></Field><Field label="Initial password (at least 12 characters)"><input type="password" autoComplete="new-password" required minLength={12} value={initialPassword} onChange={e=>setInitialPassword(e.target.value)}/></Field></>}<Field label="Team"><input value={team} onChange={e=>setTeam(e.target.value)}/></Field><Field label="Role"><Select label="Role" value={role} onChange={v=>setRole(v as User['role'])} options={['Member','Manager','Admin']}/></Field></div>{inviteError&&<p className="error" role="alert">{inviteError}</p>}<div className="form-actions"><Btn kind="primary" disabled={inviting||!name.trim()||!team.trim()||sharedMode&&(!/^\S+@\S+\.\S+$/.test(email.trim())||initialPassword.length<12)} onClick={async()=>{
+ {modal==='invite'&&<Modal title="Add user" subtitle="Add a team member to this workspace." close={close}><div className="form-grid"><Field label="Full name"><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></Field>{sharedMode&&<><Field label="Company email"><input type="email" value={email} onChange={e=>{setEmail(e.target.value);setReservedLogin(undefined);setInviteError('');}}/></Field><Field label="Initial password (at least 12 characters)"><input type="password" autoComplete="new-password" required minLength={12} value={initialPassword} onChange={e=>setInitialPassword(e.target.value)}/></Field></>}<Field label="Team"><input value={team} onChange={e=>setTeam(e.target.value)}/></Field><Field label="Role"><Select label="Role" value={role} onChange={v=>setRole(v as User['role'])} options={['Member','Manager','Admin']}/></Field></div>{inviteError&&<p className="error" role="alert">{inviteError}</p>}<div className="form-actions">{reservedLogin&&<Btn disabled={inviting} onClick={()=>{setInviteError('');setModal('cancel-invite');}}>{archivedLogin?'Remove old login':'Cancel pending invitation'}</Btn>}<Btn kind="primary" disabled={inviting||!name.trim()||!team.trim()||sharedMode&&(!/^\S+@\S+\.\S+$/.test(email.trim())||initialPassword.length<12)} onClick={async()=>{
  if(supabase){
   setInviting(true);setInviteError('');
   try{
    const result=await supabase.functions.invoke('workspace-create-user',{body:{name:name.trim(),email:email.trim(),password:initialPassword,role,team:team.trim()}});
-   if(result.error){const body=await result.error.context?.json().catch(()=>null);setInviteError(body?.error||'Could not create the account. Try again.');return;}
+   if(result.error){
+    const body=await result.error.context?.json().catch(()=>null);
+    const kind=body?.code;
+    setReservedLogin(kind==='pending_invitation'||kind==='archived_login'?{email:email.trim(),kind}:undefined);
+    setInviteError(body?.error||'Could not create the account. Try again.');
+    return;
+   }
    await reloadCloud(applyRemoteWorkspace,true).catch(()=>undefined);
    close();actions.notify('User added. They can sign in with their email and password.');
   }catch{setInviteError('Could not create the account. Check your connection and retry.');}
@@ -108,6 +130,10 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
   set(s=>({users:[...s.users,{id:crypto.randomUUID(),name:name.trim(),role,team:team.trim(),active:true,color:'violet'}]}));audit('Add user','',undefined,name);actions.notify('User added to workspace');close();
  }
 }}>{inviting?'Creating…':'Add user'}</Btn></div></Modal>}
+ {modal==='cancel-invite'&&admin&&reservedLogin&&<Modal title={archivedLogin?'Remove old login?':'Cancel pending invitation?'} subtitle={archivedLogin?'The old sign-in account for '+reservedLogin.email+' will be permanently removed.':'The old invitation for '+reservedLogin.email+' will stop working.'} close={()=>{if(!inviting){setInviteError('');setModal('invite');}}}>
+  {inviteError&&<p className="error" role="alert">{inviteError}</p>}
+  <div className="form-actions"><Btn disabled={inviting} onClick={()=>{setInviteError('');setModal('invite');}}>Back</Btn><Btn kind="danger" disabled={inviting} onClick={()=>void removeReservedLogin()}>{inviting?'Removing…':archivedLogin?'Remove login':'Cancel invitation'}</Btn></div>
+ </Modal>}
  {modal==='connection-code'&&<Modal title={hasOrganizationCode?"Organization connection code":"Connection code"} subtitle={hasOrganizationCode?"Share the same code privately with teammates whose emails you added under Team.":"Share this code privately with the account holder. It expires after 48 hours."} close={close}>
   {inviting?<p role="status">Loading code…</p>:connectionCode&&<p className="mono" style={{fontSize:'2rem',letterSpacing:'.25em'}}>{connectionCode}</p>}
   {inviteError&&<p className="error" role="alert">{inviteError}</p>}
@@ -136,7 +162,7 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
    <div className="form-actions"><Btn kind="primary" type="submit" disabled={inviting||!email.trim()}>{inviting?'Saving…':hasOrganizationCode?'Renew access':'Generate new code'}</Btn></div>
   </form>
  </Modal>}
- {modal==='delete-member'&&admin&&target&&<Modal title={'Delete '+target.name+'?'} subtitle="This removes their workspace access and keeps their lead and audit history." close={close}>
+ {modal==='delete-member'&&admin&&target&&<Modal title={'Delete '+target.name+'?'} subtitle="This deletes their sign-in account and keeps their lead and audit history." close={close}>
   {hasOpenAssignments&&<p className="error">Reassign this member’s open leads before deleting them.</p>}
   {inviteError&&<p className="error" role="alert">{inviteError}</p>}
   <div className="form-actions"><Btn disabled={inviting} onClick={close}>Cancel</Btn><Btn kind="danger" disabled={inviting||hasOpenAssignments} onClick={()=>void deleteMember()}>{inviting?'Deleting…':'Delete member'}</Btn></div>

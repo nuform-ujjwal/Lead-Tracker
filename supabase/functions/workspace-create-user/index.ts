@@ -32,7 +32,16 @@ Deno.serve(async request=>{
  if(password.length<12||new TextEncoder().encode(password).length>72)
   return reply({error:'Enter an initial password of 12 or more characters and at most 72 bytes.'},400);
  const {data:account,error}=await admin.auth.admin.createUser({email,password,email_confirm:true});
- if(error||!account.user)return reply({error:'The account could not be created. Check the email and password requirements.'},409);
+ if(error||!account.user){
+   if(error?.code==='email_exists'||error?.code==='user_already_exists'){
+     const pending=await client.rpc('leaddesk_pending_invitation',{account_email:email});
+     if(pending.data===true)return reply({code:'pending_invitation',error:'This email has a pending invitation. Cancel it to create a new login.'},409);
+     const archived=await client.rpc('leaddesk_archived_login',{account_email:email});
+     if(archived.data===true)return reply({code:'archived_login',error:'A previously deleted member still has a login with this email. Remove it to use the email again.'},409);
+     return reply({error:'This email already has a sign-in account.'},409);
+   }
+   return reply({error:'The account could not be created. Check the email and password requirements.'},400);
+ }
  const {error:writeError}=await admin.rpc('leaddesk_provision_user',{member_id:account.user.id,display_name:name,member_role:role,member_team:team,invited_by:user.id});
  if(writeError){
   const cleanup=await admin.auth.admin.deleteUser(account.user.id);
