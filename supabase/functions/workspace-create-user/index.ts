@@ -33,10 +33,10 @@ Deno.serve(async request=>{
   return reply({error:'Enter an initial password of 12 or more characters and at most 72 bytes.'},400);
  const {data:account,error}=await admin.auth.admin.createUser({email,password,email_confirm:true});
  if(error||!account.user)return reply({error:'The account could not be created. Check the email and password requirements.'},409);
- const {data:code,error:writeError}=await admin.rpc('leaddesk_issue_connection',{account:account.user.id,display_name:name,requested_role:role,requested_team:team,issuer:user.id});
- if(writeError||typeof code!=='string'){
+ const {error:writeError}=await admin.rpc('leaddesk_provision_user',{member_id:account.user.id,display_name:name,member_role:role,member_team:team,invited_by:user.id});
+ if(writeError){
   const cleanup=await admin.auth.admin.deleteUser(account.user.id);
-  return reply({error:cleanup.error?'The sign-in account needs admin review.':'The connection could not be created. Please try again.'},500);
+  return reply({error:cleanup.error?'The sign-in account needs admin review.':'The workspace profile could not be created. Please try again.'},500);
  }
- return reply({ok:true,code},200);
+ return reply({ok:true},200);
 });

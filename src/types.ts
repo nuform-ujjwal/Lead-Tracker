@@ -1,7 +1,7 @@
 export type Priority = 'P1' | 'P2' | 'P3';
 export type Classification = 'MQL' | 'SQL' | 'WIN' | 'LOST';
 export type Role = 'Admin' | 'Manager' | 'Member';
-export type User = {id:string; name:string; role:Role; team:string; active:boolean; color:string; avatar?:string};
+export type User = {id:string; name:string; role:Role; team:string; active:boolean; deleted_at?:string|null; color:string; avatar?:string};
 export type Stage = {id:number; name:string; color:string; required:string[]};
 export type WorkLogEntry = {date:string; user:string; note:string; stage:number};
 export type ActivityType = 'Call'|'Meeting'|'Email'|'WhatsApp'|'Note'|'Stage change'|'Field change'|'Reminder done'|'Reminder snoozed';

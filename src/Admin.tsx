@@ -2,11 +2,12 @@ import {BarChart3,Check,ChevronDown,ChevronUp,Download,FileText,Plus,Trash2,User
 import {useEffect,useState} from 'react';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import * as XLSX from 'xlsx';
-import {actor,audit,nameFor,priorities,restore,set,state,updateLead,useLeadStore} from './leadService';
+import {actor,applyRemoteWorkspace,audit,nameFor,priorities,restore,set,state,updateLead,useLeadStore} from './leadService';
 import {dateKey,daysBetween,firstDue,fmt,isOpen,repeatDue,shift,status} from './reminderEngine';
 import {Avatar,Btn,EmptyState,Field,IconBtn,Modal,PageTitle,Panel,PriorityBadge,Select,compactMoney,rupee} from './ui';
 import {workbook} from './spreadsheet';
 import {supabase,sharedMode} from './supabaseClient';
+import {reloadCloud} from './cloudWorkspace';
 import type {Lead,Settings,User} from './types';
 import type {LeadActions} from './Leads';
 type Report={name:string;detail:string;rows:{label:string;count:number;value?:number;note?:string}[];unit?:string};
@@ -67,7 +68,24 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
   }catch{setInviteError('Could not load the organization code. Try again.');}
   finally{setInviting(false);}
  };
- const usersFor=users.filter(u=>admin||u.team===actor().team);
+ const usersFor=users.filter(u=>!u.deleted_at&&(admin||u.team===actor().team));
+ const hasOpenAssignments=Boolean(target&&leads.some(lead=>!lead.deletedAt&&isOpen(lead)&&(lead.owner===target.id||lead.responsible===target.id)));
+ const deleteMember=async()=>{
+  if(!admin||!target||target.id===actor().id||hasOpenAssignments||inviting)return;
+  setInviting(true);setInviteError('');
+  try{
+   if(supabase){
+    const result=await supabase.rpc('leaddesk_delete_member',{member_id:target.id});
+    if(result.error){setInviteError(result.error.message);return;}
+    await reloadCloud(applyRemoteWorkspace,true).catch(()=>undefined);
+   }else{
+    set(s=>({users:s.users.map(u=>u.id===target.id?{...u,active:false,deleted_at:new Date().toISOString()}:u)}));
+    audit('Delete team member','',target.name);
+   }
+   close();actions.notify('Team member deleted');
+  }catch{setInviteError('Could not delete the team member. Try again.');}
+  finally{setInviting(false);}
+ };
  return <div><PageTitle title="Team" subtitle="Manage ownership and see who has capacity." actions={<>{sharedMode&&admin&&<Btn onClick={()=>{if(hasOrganizationCode){setModal('connection-code');void loadOrganizationCode();}else setModal('reset-code');}}>{hasOrganizationCode?'Organization code':'Reset connection code'}</Btn>}<Btn kind="primary" title={admin?'Add user':'Only admins manage users'} disabled={!admin} onClick={()=>setModal('invite')}><UserPlus size={16}/> Add user</Btn></>}/>
  {sharedMode&&admin&&hasOrganizationCode&&<div className="pinned-note team-unassigned">
   <strong>Organization connection code</strong>
@@ -75,24 +93,22 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
   <Btn onClick={()=>copyCode(organizationCode)}>Copy code</Btn>
  </div>}
  {unassigned.length>0&&<div className="pinned-note team-unassigned"><strong>Unassigned queue</strong><span>{unassigned.length} open leads need an owner.</span><Btn disabled={actor().role==='Member'} onClick={()=>actions.bulk(unassigned)}>Assign leads</Btn></div>}
- <Panel title="Team members" sub={usersFor.filter(u=>u.active).length+' active users'}><div className="table-scroll"><table className="standard-table"><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Open leads</th><th>Overdue</th><th>Win rate</th><th>Status</th><th>Actions</th></tr></thead><tbody>{usersFor.map(u=>{const own=leads.filter(l=>l.owner===u.id),open=own.filter(isOpen),closed=own.filter(l=>!isOpen(l));return <tr key={u.id}><td><Avatar id={u.id} named size={30}/></td><td>{admin&&u.id!==actor().id?<Select label={'Role for '+u.name} value={u.role} options={['Member','Manager','Admin']} onChange={role=>{set(s=>({users:s.users.map(p=>p.id===u.id?{...p,role:role as User['role']}:p)}));audit('Change role','',u.role,role);actions.notify('Role updated');}}/>:u.role}</td><td>{u.team}</td><td><div className="toolbar nowrap">{priorities.map(p=><span className="count-priority" key={p}><PriorityBadge value={p}/>{open.filter(l=>l.priority===p).length}</span>)}</div></td><td className={open.some(l=>status(l)==='Overdue')?'error':''}>{open.filter(l=>status(l)==='Overdue').length}</td><td>{closed.length?Math.round(closed.filter(l=>l.classification==='WIN').length/closed.length*100)+'%':'—'}</td><td><span className={'pill '+(u.active?'win':'lost')}>{u.active?'Active':'Inactive'}</span></td><td><Btn disabled={!admin||u.id===actor().id} onClick={()=>{if(!u.active){set(s=>({users:s.users.map(x=>x.id===u.id?{...x,active:true}:x)}));audit('Reactivate user','',undefined,u.name);actions.notify('User reactivated');}else{setTarget(u);setModal('deactivate');}}}>{u.active?'Deactivate':'Reactivate'}</Btn></td></tr>;})}</tbody></table></div></Panel>
+ <Panel title="Team members" sub={usersFor.filter(u=>u.active).length+' active users'}><div className="table-scroll"><table className="standard-table"><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Open leads</th><th>Overdue</th><th>Win rate</th><th>Status</th><th>Actions</th></tr></thead><tbody>{usersFor.map(u=>{const own=leads.filter(l=>l.owner===u.id),open=own.filter(isOpen),closed=own.filter(l=>!isOpen(l));return <tr key={u.id}><td><Avatar id={u.id} named size={30}/></td><td>{admin&&u.id!==actor().id?<Select label={'Role for '+u.name} value={u.role} options={['Member','Manager','Admin']} onChange={role=>{set(s=>({users:s.users.map(p=>p.id===u.id?{...p,role:role as User['role']}:p)}));audit('Change role','',u.role,role);actions.notify('Role updated');}}/>:u.role}</td><td>{u.team}</td><td><div className="toolbar nowrap">{priorities.map(p=><span className="count-priority" key={p}><PriorityBadge value={p}/>{open.filter(l=>l.priority===p).length}</span>)}</div></td><td className={open.some(l=>status(l)==='Overdue')?'error':''}>{open.filter(l=>status(l)==='Overdue').length}</td><td>{closed.length?Math.round(closed.filter(l=>l.classification==='WIN').length/closed.length*100)+'%':'—'}</td><td><span className={'pill '+(u.active?'win':'lost')}>{u.active?'Active':'Inactive'}</span></td><td><Btn disabled={!admin||u.id===actor().id} onClick={()=>{if(!u.active){set(s=>({users:s.users.map(x=>x.id===u.id?{...x,active:true}:x)}));audit('Reactivate user','',undefined,u.name);actions.notify('User reactivated');}else{setTarget(u);setModal('deactivate');}}}>{u.active?'Deactivate':'Reactivate'}</Btn>{admin&&u.id!==actor().id&&<Btn kind="danger" onClick={()=>{setTarget(u);setInviteError('');setModal('delete-member');}}>Delete</Btn>}</td></tr>;})}</tbody></table></div></Panel>
  {modal==='invite'&&<Modal title="Add user" subtitle="Add a team member to this workspace." close={close}><div className="form-grid"><Field label="Full name"><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></Field>{sharedMode&&<><Field label="Company email"><input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></Field><Field label="Initial password (at least 12 characters)"><input type="password" autoComplete="new-password" required minLength={12} value={initialPassword} onChange={e=>setInitialPassword(e.target.value)}/></Field></>}<Field label="Team"><input value={team} onChange={e=>setTeam(e.target.value)}/></Field><Field label="Role"><Select label="Role" value={role} onChange={v=>setRole(v as User['role'])} options={['Member','Manager','Admin']}/></Field></div>{inviteError&&<p className="error" role="alert">{inviteError}</p>}<div className="form-actions"><Btn kind="primary" disabled={inviting||!name.trim()||!team.trim()||sharedMode&&(!/^\S+@\S+\.\S+$/.test(email.trim())||initialPassword.length<12)} onClick={async()=>{
  if(supabase){
   setInviting(true);setInviteError('');
   try{
    const result=await supabase.functions.invoke('workspace-create-user',{body:{name:name.trim(),email:email.trim(),password:initialPassword,role,team:team.trim()}});
    if(result.error){const body=await result.error.context?.json().catch(()=>null);setInviteError(body?.error||'Could not create the account. Try again.');return;}
-   const code=result.data?.code;
-   if(typeof code!=='string'||!/^\d{4}$/.test(code)){setInviteError(hasOrganizationCode?'The account was created. Open Organization code to get the code.':'The account was created. Reset its connection code to generate a code.');return;}
-   if(hasOrganizationCode)setOrganizationCode(code);
-   setInitialPassword('');setConnectionCode(code);setModal('invite-created');
+   await reloadCloud(applyRemoteWorkspace,true).catch(()=>undefined);
+   close();actions.notify('User added. They can sign in with their email and password.');
   }catch{setInviteError('Could not create the account. Check your connection and retry.');}
   finally{setInviting(false);}
  }else{
   set(s=>({users:[...s.users,{id:crypto.randomUUID(),name:name.trim(),role,team:team.trim(),active:true,color:'violet'}]}));audit('Add user','',undefined,name);actions.notify('User added to workspace');close();
  }
 }}>{inviting?'Creating…':'Add user'}</Btn></div></Modal>}
- {(modal==='connection-code'||modal==='invite-created')&&<Modal title={hasOrganizationCode?"Organization connection code":"Connection code"} subtitle={modal==='invite-created'?"Your teammate can sign in with their work email and initial password, then enter this code.":hasOrganizationCode?"Share the same code privately with teammates whose emails you added under Team.":"Share this code privately with the account holder. It expires after 48 hours."} close={close}>
+ {modal==='connection-code'&&<Modal title={hasOrganizationCode?"Organization connection code":"Connection code"} subtitle={hasOrganizationCode?"Share the same code privately with teammates whose emails you added under Team.":"Share this code privately with the account holder. It expires after 48 hours."} close={close}>
   {inviting?<p role="status">Loading code…</p>:connectionCode&&<p className="mono" style={{fontSize:'2rem',letterSpacing:'.25em'}}>{connectionCode}</p>}
   {inviteError&&<p className="error" role="alert">{inviteError}</p>}
   <div className="form-actions">
@@ -119,6 +135,11 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
    {inviteError&&<p className="error" role="alert">{inviteError}</p>}
    <div className="form-actions"><Btn kind="primary" type="submit" disabled={inviting||!email.trim()}>{inviting?'Saving…':hasOrganizationCode?'Renew access':'Generate new code'}</Btn></div>
   </form>
+ </Modal>}
+ {modal==='delete-member'&&admin&&target&&<Modal title={'Delete '+target.name+'?'} subtitle="This removes their workspace access and keeps their lead and audit history." close={close}>
+  {hasOpenAssignments&&<p className="error">Reassign this member’s open leads before deleting them.</p>}
+  {inviteError&&<p className="error" role="alert">{inviteError}</p>}
+  <div className="form-actions"><Btn disabled={inviting} onClick={close}>Cancel</Btn><Btn kind="danger" disabled={inviting||hasOpenAssignments} onClick={()=>void deleteMember()}>{inviting?'Deleting…':'Delete member'}</Btn></div>
  </Modal>}
  {modal==='deactivate'&&target&&<Modal title={'Deactivate '+target.name+'?'} subtitle="Choose where their open leads should go." close={close}><Field label="Reassign open leads"><Select label="Reassign open leads" options={[{value:'',label:'Choose a new owner'},{value:'spread',label:'Spread evenly'},...users.filter(u=>u.active&&u.id!==target.id).map(u=>({value:u.id,label:u.name}))]} value={newOwner} onChange={setNewOwner}/></Field><div className="form-actions"><Btn kind="danger" disabled={!newOwner&&leads.some(l=>l.owner===target.id&&isOpen(l))} onClick={()=>{const recipients=users.filter(u=>u.active&&u.id!==target.id&&u.team===target.team);leads.filter(l=>l.owner===target.id&&isOpen(l)).forEach((l,i)=>updateLead(l.id,{owner:newOwner==='spread'?recipients[i%recipients.length]?.id||'unassigned':newOwner},{note:'Reassigned when '+target.name+' was deactivated'}));set(s=>({users:s.users.map(u=>u.id===target.id?{...u,active:false}:u)}));audit('Deactivate user','',undefined,target.name);close();actions.notify('User deactivated and leads reassigned');}}>Deactivate user</Btn></div></Modal>}</div>;
 }
