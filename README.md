@@ -29,3 +29,9 @@ The source includes an optional Supabase data service, PostgreSQL migrations, a 
 5. Run `supabase/tests/workspace.sql` against a disposable database. Verify real sign-in, account creation, private attachments, the daily web digest and two simultaneous sessions in staging before migrating contacts.
 
 The demo can open call, email and WhatsApp clients through contact links. It records attachment names locally. PDF reports use the browser’s print-to-PDF dialog.
+
+## Claude lead drafts
+
+In Vercel, add the server-only `ANTHROPIC_API_KEY` to the Production environment and redeploy. For local development, add the same variable to `.env.local` and restart Vite. You can set `ANTHROPIC_MODEL` to override the default `claude-sonnet-4-6`.
+
+In **Leads → Draft with Claude**, type, paste, or dictate conversation notes. **Generate draft** sends the notes to Claude and fills the editable lead form. Review the contact, summary, and next action before saving. Dictation needs a browser that supports speech recognition.

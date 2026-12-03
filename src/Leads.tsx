@@ -1,4 +1,4 @@
-import {Check,ChevronRight,Columns3,Download,Ellipsis,Filter,ListFilter,Mail,MessageCircle,Phone,Plus,RotateCcw,Search,Upload,X} from 'lucide-react';
+import {Check,ChevronRight,Columns3,Download,Ellipsis,Filter,ListFilter,Mail,MessageCircle,Phone,Plus,RotateCcw,Search,Sparkles,Upload,X} from 'lucide-react';
 import {useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {getCoreRowModel,useReactTable,type ColumnDef} from '@tanstack/react-table';
 import {useVirtualizer} from '@tanstack/react-virtual';
@@ -6,10 +6,12 @@ import {actor,canEdit,classes,nameFor,priorities,set,state,useLeadStore} from '.
 import {dateInput,dateKey,daysBetween,fmt,fromInput,halfLife,isOpen,sorted,status} from './reminderEngine';
 import {Avatar,Btn,ClassificationTag,CycleBar,EmptyState,Field,FollowUpChip,IconBtn,Modal,PageTitle,PriorityBadge,Select,StageProgress,rupee} from './ui';
 import type {Filters,Lead} from './types';
-export type LeadActions={open:(l:Lead)=>void;add:()=>void;go:(path:string)=>void;notify:(text:string,undo?:()=>void)=>void;change:(l:Lead,patch:Partial<Lead>)=>void;log:(l:Lead,type?:string)=>void;snooze:(l:Lead)=>void;done:(l:Lead)=>void;remove:(leads:Lead[])=>void;exportRows:(leads:Lead[],columns?:string[])=>void;bulk:(leads:Lead[])=>void};
+import {sharedMode} from './supabaseClient';
+export type LeadActions={open:(l:Lead)=>void;add:(draft?:boolean)=>void;go:(path:string)=>void;notify:(text:string,undo?:()=>void)=>void;change:(l:Lead,patch:Partial<Lead>)=>void;log:(l:Lead,type?:string)=>void;snooze:(l:Lead)=>void;done:(l:Lead)=>void;remove:(leads:Lead[])=>void;exportRows:(leads:Lead[],columns?:string[])=>void;bulk:(leads:Lead[])=>void};
 export const quicks=['My leads','Overdue','Due today','No next action','Past half-life','Unassigned'];
 export const columnNames:Record<string,string>={priority:'Priority',name:'Lead name',company:'Company',owner:'Owner',stage:'Stage',classification:'Classification',painPoint:'Pain point',updatedAt:'Last update',nextFollowUp:'Next follow-up',nextAction:'Next action',source:'Source',dateAdded:'Date added',days:'Days in pipeline',cycle:'Cycle progress',email:'Email',phone:'Phone',value:'Deal value',tags:'Tags'};
 export const defaultColumns=Object.keys(columnNames);
+const compactColumns=['priority','name','company','owner','stage','classification','nextFollowUp','nextAction'];
 const editable=['priority','stage','classification','owner','nextFollowUp','nextAction'];
 export function filtered(leads:Lead[],f:Filters){
  const s=state(),u=actor();
@@ -41,7 +43,7 @@ export function FilterBuilder({filters,change,close}:{filters:Filters;change:(f:
 }
 export function Leads({leads,filters,onFilters,actions}:{leads:Lead[];filters:Filters;onFilters:(f:Filters)=>void;actions:LeadActions}){
  const {users,stages,views,actor:densityActor,density}=useLeadStore();
- const [columns,setColumns]=useState(defaultColumns),[group,setGroup]=useState('Priority'),[sort,setSort]=useState('Priority order'),[modal,setModal]=useState(''),[viewName,setViewName]=useState(''),[shared,setShared]=useState(false),[selected,setSelected]=useState<string[]>([]),[cell,setCell]=useState<{id:string;key:string;value:string}|null>(null);
+ const [columns,setColumns]=useState(compactColumns),[group,setGroup]=useState('Priority'),[sort,setSort]=useState('Priority order'),[modal,setModal]=useState(''),[viewName,setViewName]=useState(''),[shared,setShared]=useState(false),[selected,setSelected]=useState<string[]>([]),[cell,setCell]=useState<{id:string;key:string;value:string}|null>(null);
  const shown=filtered(leads,filters);
  const display=useMemo(()=>sort==='Name'?[...shown].sort((a,b)=>a.name.localeCompare(b.name)):sort==='Deal value'?[...shown].sort((a,b)=>b.value-a.value):sort==='Last updated'?[...shown].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)):sorted(shown),[shown,sort]);
  const groups=group==='None'?[['',display] as const]:Object.entries(display.reduce<Record<string,Lead[]>>((r,l)=>{const k=group==='Priority'?l.priority:group==='Stage'?stages.find(s=>s.id===l.stage)?.name||'':group==='Owner'?nameFor(l.owner,users):l.classification;(r[k]??=[]).push(l);return r;},{}));
@@ -49,7 +51,7 @@ export function Leads({leads,filters,onFilters,actions}:{leads:Lead[];filters:Fi
  const definitions=useMemo<ColumnDef<Lead>[]>(()=>columns.map(k=>({id:k,header:columnNames[k],accessorFn:l=>l[k as keyof Lead]})),[columns]);
  const table=useReactTable({data:display,columns:definitions,getCoreRowModel:getCoreRowModel()});
  const grid=useRef<HTMLDivElement>(null);
- const virtual=useVirtualizer({count:data.length,getScrollElement:()=>grid.current,estimateSize:i=>'title'in data[i]?34:density==='compact'?44:56,overscan:8});
+ const virtual=useVirtualizer({count:data.length,getScrollElement:()=>grid.current,estimateSize:i=>'title'in data[i]?30:density==='compact'?42:49,overscan:8});
  const rowIds=selected.filter(id=>display.some(l=>l.id===id));
  const toggle=(id:string)=>setSelected(selected.includes(id)?selected.filter(x=>x!==id):[...selected,id]);
  const setFilter=(k:string,v:string)=>onFilters({...filters,[k]:v});
@@ -85,9 +87,9 @@ export function Leads({leads,filters,onFilters,actions}:{leads:Lead[];filters:Fi
    default:return <span title={String(l[k as keyof Lead]??'')}>{String(l[k as keyof Lead]||'—')}</span>;
   }
  };
- const rowsWidth='38px '+columns.map(k=>({priority:'76px',name:'175px',company:'174px',owner:'147px',stage:'147px',classification:'109px',painPoint:'190px',updatedAt:'138px',nextFollowUp:'144px',nextAction:'190px',source:'125px',dateAdded:'125px',days:'110px',cycle:'125px',email:'190px',phone:'130px',value:'110px',tags:'120px'}[k]||'130px')).join(' ')+' 110px';
- return <div>
- <PageTitle title="Leads" subtitle={leads.length+' leads in your workspace'} actions={<><Btn onClick={()=>actions.go('/import')}><Upload size={15}/> Import Excel</Btn><Btn onClick={()=>actions.exportRows(display,columns)}><Download size={15}/> Export</Btn><Btn kind="primary" onClick={actions.add}><Plus size={16}/> New lead</Btn></>}/>
+ const rowsWidth='38px '+columns.map(k=>({priority:'72px',name:'155px',company:'145px',owner:'126px',stage:'124px',classification:'107px',painPoint:'190px',updatedAt:'138px',nextFollowUp:'130px',nextAction:'155px',source:'125px',dateAdded:'125px',days:'110px',cycle:'125px',email:'190px',phone:'130px',value:'110px',tags:'120px'}[k]||'130px')).join(' ')+' 110px';
+ return <div className="leads-page">
+ <PageTitle title="Leads" subtitle={leads.length+' leads in your workspace'} actions={<><Btn onClick={()=>actions.go('/import')}><Upload size={15}/> Import Excel</Btn><Btn onClick={()=>actions.exportRows(display,columns)}><Download size={15}/> Export</Btn>{sharedMode&&<Btn onClick={()=>actions.add(true)}><Sparkles size={16}/> Draft with Claude</Btn>}<Btn kind="primary" onClick={()=>actions.add()}><Plus size={16}/> New lead</Btn></>}/>
  <div className="panel grid-panel"><div className="grid-tools">
  <div className="toolbar spread"><div className="segmented" aria-label="Priority filters">{['All',...priorities].map(p=><button key={p} className={(filters.priority||'All')===p?'active':''} onClick={()=>setFilter('priority',p)}>{p} <small>{p==='All'?leads.length:leads.filter(l=>l.priority===p).length}</small></button>)}</div>
  <div className="toolbar"><Select label="Saved views" value="" options={[{value:'',label:'Saved views'},...views.filter(v=>v.shared||v.owner===densityActor).map(v=>({value:v.id,label:v.name})),{value:'save',label:'Save current view'}]} onChange={id=>{if(id==='save'){setModal('view');return;}const v=views.find(x=>x.id===id);if(v){onFilters(v.filters);setColumns(v.columns);setGroup(v.group);setSort(v.sort);}}}/><Btn onClick={()=>setModal('filters')}><Filter size={15}/> Filters</Btn><Btn onClick={()=>setModal('columns')}><Columns3 size={15}/> Columns</Btn></div></div>
@@ -101,7 +103,7 @@ export function Leads({leads,filters,onFilters,actions}:{leads:Lead[];filters:Fi
  <footer className="panel-foot"><span>{display.length} rows</span><span>Total deal value <b>{rupee(display.reduce((a,l)=>a+l.value,0))}</b></span></footer>
  </div>
  {modal==='filters'&&<FilterBuilder filters={filters} change={onFilters} close={()=>setModal('')}/>}
- {modal==='columns'&&<Modal title="Columns" close={()=>setModal('')}><div className="column-list">{Object.keys(columnNames).sort((a,b)=>(columns.indexOf(a)<0?999:columns.indexOf(a))-(columns.indexOf(b)<0?999:columns.indexOf(b))).map(k=><div key={k}><label><input type="checkbox" disabled={['priority','name'].includes(k)} checked={columns.includes(k)} onChange={e=>setColumns(e.target.checked?[...columns,k]:columns.filter(c=>c!==k))}/>{columnNames[k]}</label>{columns.indexOf(k)>2&&<button className="text-btn" onClick={()=>{const list=[...columns],i=list.indexOf(k);[list[i-1],list[i]]=[list[i],list[i-1]];setColumns(list);}}>Move up</button>}</div>)}</div><div className="form-actions"><Btn onClick={()=>setColumns(defaultColumns)}>Reset columns</Btn><Btn kind="primary" onClick={()=>setModal('')}>Done</Btn></div></Modal>}
+ {modal==='columns'&&<Modal title="Columns" close={()=>setModal('')}><div className="column-list">{Object.keys(columnNames).sort((a,b)=>(columns.indexOf(a)<0?999:columns.indexOf(a))-(columns.indexOf(b)<0?999:columns.indexOf(b))).map(k=><div key={k}><label><input type="checkbox" disabled={['priority','name'].includes(k)} checked={columns.includes(k)} onChange={e=>setColumns(e.target.checked?[...columns,k]:columns.filter(c=>c!==k))}/>{columnNames[k]}</label>{columns.indexOf(k)>2&&<button className="text-btn" onClick={()=>{const list=[...columns],i=list.indexOf(k);[list[i-1],list[i]]=[list[i],list[i-1]];setColumns(list);}}>Move up</button>}</div>)}</div><div className="form-actions"><Btn onClick={()=>setColumns(compactColumns)}>Reset columns</Btn><Btn kind="primary" onClick={()=>setModal('')}>Done</Btn></div></Modal>}
  {modal==='view'&&<Modal title="Save current view" close={()=>setModal('')}><Field label="View name"><input value={viewName} onChange={e=>setViewName(e.target.value)} placeholder="My P1 this week"/></Field><label className="check-label"><input type="checkbox" checked={shared} onChange={e=>setShared(e.target.checked)}/> Share with the team</label><div className="form-actions"><Btn kind="primary" disabled={!viewName.trim()} onClick={()=>{set(s=>({views:[...s.views,{id:crypto.randomUUID(),name:viewName,owner:densityActor,shared,filters,group,columns,sort}]}));setModal('');setViewName('');actions.notify('View saved');}}>Save view</Btn></div></Modal>}
  </div>;
 }

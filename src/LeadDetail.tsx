@@ -4,6 +4,8 @@ import {actor,blankLead,canEdit,classes,createLead,matches,nameFor,priorities,st
 import {dateInput,daysBetween,firstDue,fmt,fromInput,isOpen,repeatDue} from './reminderEngine';
 import {Avatar,Btn,ClassificationTag,CycleBar,EmptyState,Field,FollowUpChip,IconBtn,Modal,Panel,PriorityBadge,Select,StageProgress,rupee} from './ui';
 import {downloadAttachment} from './attachments';
+import {LeadDraft} from './LeadDraft';
+import {sharedMode} from './supabaseClient';
 import type {Lead,Stage} from './types';
 import type {LeadActions} from './Leads';
 export function Drawer({children,close,label}:{children:ReactNode;close:()=>void;label:string}){
@@ -60,9 +62,9 @@ export function LeadDetail({lead,actions,close,full,fullPage,previous,next,edit,
  </>;
  return full?<div className="full-detail panel">{content}</div>:<Drawer close={close} label={lead.name}>{content}</Drawer>;
 }
-export function LeadForm({lead,close,onSave,onOpen}:{lead?:Lead;close:()=>void;onSave:(l:Lead,another:boolean)=>void;onOpen:(l:Lead)=>void}){
+export function LeadForm({lead,draftFirst,close,onSave,onOpen}:{lead?:Lead;draftFirst?:boolean;close:()=>void;onSave:(l:Lead,another:boolean)=>void;onOpen:(l:Lead)=>void}){
  const {users,settings,stages,leads}=useLeadStore();
- const [draft,setDraft]=useState(()=>lead||blankLead()),[errors,setErrors]=useState<Record<string,string>>({}),[allow,setAllow]=useState(false),[manual,setManual]=useState(false),[dirty,setDirty]=useState(false),[confirm,setConfirm]=useState(false);
+ const [draft,setDraft]=useState(()=>lead||blankLead()),[errors,setErrors]=useState<Record<string,string>>({}),[allow,setAllow]=useState(false),[manual,setManual]=useState(false),[dirty,setDirty]=useState(false),[confirm,setConfirm]=useState(false),[draftNumber,setDraftNumber]=useState(0);
  const duplicate=leads.find(l=>!l.deletedAt&&l.id!==draft.id&&matches({...draft,id:''},l));
  const update=(patch:Partial<Lead>)=>{setDraft(d=>({...d,...patch}));setDirty(true);};
  const dismiss=()=>dirty?setConfirm(true):close();
@@ -71,13 +73,14 @@ export function LeadForm({lead,close,onSave,onOpen}:{lead?:Lead;close:()=>void;o
   const invalid=validation(candidate);setErrors(invalid);
   if(Object.keys(invalid).length||duplicate&&!allow&&!merge)return;
   const result=lead||merge?updateLead((lead||merge)!.id,candidate):createLead(candidate);
-  if(result){onSave(result,another);if(another){setDraft(blankLead());setAllow(false);setManual(false);setDirty(false);}}
+  if(result){onSave(result,another);if(another){setDraft(blankLead());setDraftNumber(n=>n+1);setAllow(false);setManual(false);setDirty(false);}}
  };
  const text=(k:keyof Lead,label:string,placeholder='',type='text')=><Field label={label} error={errors[k]}><input list={k==='company'?'companies':undefined} type={type} placeholder={placeholder} value={String(draft[k]??'')} onChange={e=>update({[k]:type==='number'?Number(e.target.value):e.target.value})}/></Field>;
  const choose=(k:keyof Lead,label:string,options:(string|{value:string|number;label:string})[],disabled=false)=><Field label={label} error={errors[k]}><Select label={label} options={options} value={String(draft[k]??'')} onChange={v=>update({[k]:k==='stage'?Number(v):v,...(k==='owner'&&draft.owner===draft.responsible?{responsible:v}:{})})} disabled={disabled}/></Field>;
  const people=[...users.filter(u=>u.active).map(u=>({value:u.id,label:u.name})),{value:'unassigned',label:'Unassigned'}];
  return <Drawer close={dismiss} label={lead?'Edit lead':'New lead'}><div className="drawer-top"><h2>{lead?'Edit lead':'New lead'}</h2><IconBtn label="Close form" onClick={dismiss}><X size={19}/></IconBtn></div>
   <form className="lead-form" onSubmit={(e:FormEvent)=>{e.preventDefault();save(false);}} onKeyDown={e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();save(false);}}} noValidate>
+  {!lead&&sharedMode&&<LeadDraft key={draftNumber} onDraft={update} onEdit={()=>setDirty(true)} startOpen={draftFirst&&draftNumber===0}/>}
   {duplicate&&<div className="duplicate"><strong>Possible duplicate</strong><p>{duplicate.name}, {duplicate.company} ({duplicate.id}) · {nameFor(duplicate.owner,users)}</p><div className="toolbar"><Btn onClick={()=>onOpen(duplicate)}>View</Btn><Btn disabled={!canEdit(duplicate)} onClick={()=>save(false,duplicate)}>Merge</Btn><Btn kind={allow?'primary':''} onClick={()=>setAllow(true)}>{allow?'Add anyway selected':'Add anyway'}</Btn></div></div>}
   <fieldset><legend>Contact</legend><div className="form-grid">{text('name','Lead name *','e.g. Aarav Shah')}{text('company','Organization / company *','e.g. Aarav Packaging Pvt Ltd')}{text('designation','Designation')}{text('email','Email ID','name@company.com','email')}{text('phone','Contact number','+91 98765 43210','tel')}</div><datalist id="companies">{[...new Set(leads.map(l=>l.company))].map(c=><option key={c} value={c}/>)}</datalist></fieldset>
   <fieldset><legend>Source and ownership</legend><div className="form-grid">{choose('source','Lead source',settings.sources)}{choose('owner','Assigned to *',people,actor().role==='Member')}{choose('responsible','Person responsible',people,actor().role==='Member')}<Field label="Date added"><span className="read-only"><Lock size={13}/> {lead?fmt(lead.dateAdded,true):'Set automatically'}</span></Field></div></fieldset>
