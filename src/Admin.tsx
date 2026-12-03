@@ -44,14 +44,16 @@ export function Reports({leads,actions}:{leads:Lead[];actions:LeadActions}){
 }
 export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
  const {users}=useLeadStore(),admin=actor().role==='Admin';
- const [modal,setModal]=useState(''),[target,setTarget]=useState<User|null>(null),[name,setName]=useState(''),[email,setEmail]=useState(''),[initialPassword,setInitialPassword]=useState(''),[selfSignup,setSelfSignup]=useState(true),[inviting,setInviting]=useState(false),[inviteError,setInviteError]=useState(''),[connectionCode,setConnectionCode]=useState(''),[hasOrganizationCode,setHasOrganizationCode]=useState(false),[team,setTeam]=useState('Sales'),[role,setRole]=useState<User['role']>('Member'),[newOwner,setNewOwner]=useState('');
+ const [modal,setModal]=useState(''),[target,setTarget]=useState<User|null>(null),[name,setName]=useState(''),[email,setEmail]=useState(''),[initialPassword,setInitialPassword]=useState(''),[selfSignup,setSelfSignup]=useState(true),[inviting,setInviting]=useState(false),[inviteError,setInviteError]=useState(''),[connectionCode,setConnectionCode]=useState(''),[organizationCode,setOrganizationCode]=useState(''),[team,setTeam]=useState('Sales'),[role,setRole]=useState<User['role']>('Member'),[newOwner,setNewOwner]=useState('');
+ const hasOrganizationCode=Boolean(organizationCode);
+ const copyCode=(code:string)=>navigator.clipboard.writeText(code).then(()=>actions.notify('Code copied')).catch(()=>actions.notify('Copy the code shown above'));
  const unassigned=leads.filter(l=>isOpen(l)&&l.owner==='unassigned');
  const close=()=>{setModal('');setTarget(null);setName('');setEmail('');setInitialPassword('');setSelfSignup(true);setInviteError('');setConnectionCode('');setNewOwner('');};
  useEffect(()=>{
   if(!supabase||!admin)return;
   let active=true;
   void supabase.rpc('leaddesk_organization_code',{rotate:false}).then(({data,error})=>{
-   if(active)setHasOrganizationCode(!error&&typeof data==='string');
+   if(active)setOrganizationCode(!error&&typeof data==='string'?data:'');
   });
   return()=>{active=false;};
  },[admin]);
@@ -61,12 +63,17 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
   try{
    const result=await supabase.rpc('leaddesk_organization_code',{rotate});
    if(result.error||typeof result.data!=='string'){setInviteError(result.error?.message||'Could not load the organization code.');return;}
-   setConnectionCode(result.data);setModal('connection-code');
+   setOrganizationCode(result.data);setConnectionCode(result.data);setModal('connection-code');
   }catch{setInviteError('Could not load the organization code. Try again.');}
   finally{setInviting(false);}
  };
  const usersFor=users.filter(u=>admin||u.team===actor().team);
  return <div><PageTitle title="Team" subtitle="Manage ownership and see who has capacity." actions={<>{sharedMode&&admin&&<Btn onClick={()=>{if(hasOrganizationCode){setModal('connection-code');void loadOrganizationCode();}else setModal('reset-code');}}>{hasOrganizationCode?'Organization code':'Reset connection code'}</Btn>}<Btn kind="primary" title={admin?'Add user':'Only admins manage users'} disabled={!admin} onClick={()=>setModal('invite')}><UserPlus size={16}/> Add user</Btn></>}/>
+ {sharedMode&&admin&&hasOrganizationCode&&<div className="pinned-note team-unassigned">
+  <strong>Organization connection code</strong>
+  <strong className="mono" style={{fontSize:'1.5rem',letterSpacing:'.2em'}}>{organizationCode}</strong>
+  <Btn onClick={()=>copyCode(organizationCode)}>Copy code</Btn>
+ </div>}
  {unassigned.length>0&&<div className="pinned-note team-unassigned"><strong>Unassigned queue</strong><span>{unassigned.length} open leads need an owner.</span><Btn disabled={actor().role==='Member'} onClick={()=>actions.bulk(unassigned)}>Assign leads</Btn></div>}
  <Panel title="Team members" sub={usersFor.filter(u=>u.active).length+' active users'}><div className="table-scroll"><table className="standard-table"><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Open leads</th><th>Overdue</th><th>Win rate</th><th>Status</th><th>Actions</th></tr></thead><tbody>{usersFor.map(u=>{const own=leads.filter(l=>l.owner===u.id),open=own.filter(isOpen),closed=own.filter(l=>!isOpen(l));return <tr key={u.id}><td><Avatar id={u.id} named size={30}/></td><td>{admin&&u.id!==actor().id?<Select label={'Role for '+u.name} value={u.role} options={['Member','Manager','Admin']} onChange={role=>{set(s=>({users:s.users.map(p=>p.id===u.id?{...p,role:role as User['role']}:p)}));audit('Change role','',u.role,role);actions.notify('Role updated');}}/>:u.role}</td><td>{u.team}</td><td><div className="toolbar nowrap">{priorities.map(p=><span className="count-priority" key={p}><PriorityBadge value={p}/>{open.filter(l=>l.priority===p).length}</span>)}</div></td><td className={open.some(l=>status(l)==='Overdue')?'error':''}>{open.filter(l=>status(l)==='Overdue').length}</td><td>{closed.length?Math.round(closed.filter(l=>l.classification==='WIN').length/closed.length*100)+'%':'—'}</td><td><span className={'pill '+(u.active?'win':'lost')}>{u.active?'Active':'Inactive'}</span></td><td><Btn disabled={!admin||u.id===actor().id} onClick={()=>{if(!u.active){set(s=>({users:s.users.map(x=>x.id===u.id?{...x,active:true}:x)}));audit('Reactivate user','',undefined,u.name);actions.notify('User reactivated');}else{setTarget(u);setModal('deactivate');}}}>{u.active?'Deactivate':'Reactivate'}</Btn></td></tr>;})}</tbody></table></div></Panel>
  {modal==='invite'&&<Modal title="Add user" subtitle="Add a team member to this workspace." close={close}><div className="form-grid"><Field label="Full name"><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></Field>{sharedMode&&<><Field label="Company email"><input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></Field><label className="check-label"><input type="checkbox" checked={selfSignup} onChange={e=>setSelfSignup(e.target.checked)}/> Let the teammate choose a password</label>{!selfSignup&&<Field label="Initial password (at least 12 characters)"><input type="password" autoComplete="new-password" value={initialPassword} onChange={e=>setInitialPassword(e.target.value)}/></Field>}</>}<Field label="Team"><input value={team} onChange={e=>setTeam(e.target.value)}/></Field><Field label="Role"><Select label="Role" value={role} onChange={v=>setRole(v as User['role'])} options={['Member','Manager','Admin']}/></Field></div>{inviteError&&<p className="error" role="alert">{inviteError}</p>}<div className="form-actions"><Btn kind="primary" disabled={inviting||!name.trim()||!team.trim()||sharedMode&&(!/^\S+@\S+\.\S+$/.test(email.trim())||!selfSignup&&initialPassword.length<12)} onClick={async()=>{
@@ -77,6 +84,7 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
    if(result.error){const body=await result.error.context?.json().catch(()=>null);setInviteError(body?.error||'Could not create the account. Try again.');return;}
    const code=result.data?.code;
    if(typeof code!=='string'||!/^\d{4}$/.test(code)){setInviteError(hasOrganizationCode?'The account was created. Open Organization code to get the code.':'The account was created. Reset its connection code to generate a code.');return;}
+   if(hasOrganizationCode)setOrganizationCode(code);
    setInitialPassword('');setConnectionCode(code);setModal('connection-code');
   }catch{setInviteError('Could not create the account. Check your connection and retry.');}
   finally{setInviting(false);}
@@ -89,7 +97,7 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
   {inviteError&&<p className="error" role="alert">{inviteError}</p>}
   <div className="form-actions">
    {hasOrganizationCode&&<Btn disabled={inviting} onClick={()=>setModal('reset-code')}>Renew signup access</Btn>}
-   {connectionCode&&<>{hasOrganizationCode&&<Btn disabled={inviting} onClick={()=>setModal('rotate-code')}>Rotate code</Btn>}<Btn kind="primary" disabled={inviting} onClick={()=>navigator.clipboard.writeText(connectionCode).then(()=>actions.notify('Code copied')).catch(()=>actions.notify('Copy the code shown above'))}>Copy code</Btn></>}
+   {connectionCode&&<>{hasOrganizationCode&&<Btn disabled={inviting} onClick={()=>setModal('rotate-code')}>Rotate code</Btn>}<Btn kind="primary" disabled={inviting} onClick={()=>copyCode(connectionCode)}>Copy code</Btn></>}
   </div>
  </Modal>}
  {modal==='rotate-code'&&<Modal title="Rotate the organization code?" subtitle="Teammates who have yet to join will need the new code." close={()=>{setInviteError('');setModal('connection-code');}}>
@@ -102,6 +110,7 @@ export function Team({leads,actions}:{leads:Lead[];actions:LeadActions}){
    try{
     const result=await supabase.rpc('leaddesk_reset_connection',{account_email:email.trim()});
     if(result.error||typeof result.data!=='string'){setInviteError(result.error?.message||'Could not renew signup access.');return;}
+    if(hasOrganizationCode)setOrganizationCode(result.data);
     setConnectionCode(result.data);setModal('connection-code');
    }catch{setInviteError('Could not renew signup access. Try again.');}
    finally{setInviting(false);}
