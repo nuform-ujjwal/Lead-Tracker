@@ -28,13 +28,12 @@ Deno.serve(async request=>{
  const name=String(data?.name||'').trim(),team=String(data?.team||'').trim(),email=String(data?.email||'').trim(),role=String(data?.role||'');
  if(!name||name.length>150||!team||team.length>100||email.length>254||!/^\S+@\S+\.\S+$/.test(email)||!['Member','Manager','Admin'].includes(role))
    return reply({error:'Enter a valid email, name, team and role.'},400);
- const selfSignup=data?.selfSignup===true;
- const password=selfSignup?'Ld!'+crypto.randomUUID():typeof data?.password==='string'?data.password:'';
+ const password=typeof data?.password==='string'?data.password:'';
  if(password.length<12||new TextEncoder().encode(password).length>72)
   return reply({error:'Enter an initial password of 12 or more characters and at most 72 bytes.'},400);
  const {data:account,error}=await admin.auth.admin.createUser({email,password,email_confirm:true});
  if(error||!account.user)return reply({error:'The account could not be created. Check the email and password requirements.'},409);
- const {data:code,error:writeError}=await admin.rpc(selfSignup?'leaddesk_issue_signup_connection':'leaddesk_issue_connection',{account:account.user.id,display_name:name,requested_role:role,requested_team:team,issuer:user.id});
+ const {data:code,error:writeError}=await admin.rpc('leaddesk_issue_connection',{account:account.user.id,display_name:name,requested_role:role,requested_team:team,issuer:user.id});
  if(writeError||typeof code!=='string'){
   const cleanup=await admin.auth.admin.deleteUser(account.user.id);
   return reply({error:cleanup.error?'The sign-in account needs admin review.':'The connection could not be created. Please try again.'},500);
