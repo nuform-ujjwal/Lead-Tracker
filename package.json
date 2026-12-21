@@ -26,6 +26,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "build:demo": "VITE_LEADDESK_MODE=demo vite build --outDir dist-demo"
+    "build:demo": "VITE_LEADDESK_MODE=demo vite build --outDir dist-demo",
+    "create-admin": "node scripts/create-admin.mjs"
   }
 }

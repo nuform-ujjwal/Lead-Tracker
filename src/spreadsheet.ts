@@ -53,3 +53,8 @@ export function downloadTemplate(){
  const ws=XLSX.utils.aoa_to_sheet([cols.map(c=>standardFields[c]),['Ravi Shah','Example Manufacturing','Procurement Lead','ravi@example.com','+919876543210','Website',nameFor(state().actor,state().users),'','P2',state().stages[0].name,'MQL','Replacing manual order tracking',45,125000,'','Schedule first contact','','','','Enterprise','Met at a trade expo']]);
  ws['!autofilter']={ref:ws['!ref']!};ws['!cols']=cols.map(()=>({wch:23}));const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,ws,'Leads');workbook(book,'leaddesk_import_template.xlsx',cols);
 }
+export const g3Columns=['S.No.','Agency','City / Branch','Branch In-charge (Name & Designation)','Mobile No.','Address','Email ID(s)','Office Phone / Fax','Website','Linkedin','STATUS'];
+export function downloadG3Template(){
+ const ws=XLSX.utils.aoa_to_sheet([g3Columns,[1,'Example Advertising','Delhi','Mr. Ravi Shah (Branch Head); Ms. Neha Rao (Account Manager)','9876543210; 9876500000','101, Example Tower, Connaught Place, New Delhi-110001','ravi@example.com; neha@example.com','011-40000000','https://www.example.com/','https://www.linkedin.com/company/example/','']]);
+ ws['!autofilter']={ref:ws['!ref']!};ws['!cols']=g3Columns.map(c=>({wch:c==='Address'||c.startsWith('Branch')?40:c==='S.No.'?7:24}));const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,ws,'G3 Sales');workbook(book,'g3_sales_master_template.xlsx',g3Columns);
+}

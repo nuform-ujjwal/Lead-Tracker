@@ -19,7 +19,7 @@ import {uploadAttachments} from './attachments';
 import {dailyDigest} from './dailyDigest';
 import './styles.css';
 const nav=[
- {path:'/dashboard',label:'Dashboard',icon:LayoutDashboard},{path:'/leads',label:'Leads',icon:UsersRound},{path:'/pipeline',label:'Pipeline',icon:Columns3},{path:'/follow-ups',label:'Follow-ups',icon:Clock3},{path:'/calendar',label:'Calendar',icon:CalendarDays},{path:'/reports',label:'Reports',icon:ChartNoAxesCombined},{path:'/import',label:'Import / Export',icon:ArrowDownToLine},{path:'/team',label:'Team',icon:Users},{path:'/settings',label:'Settings',icon:Settings2}
+ {path:'/dashboard',label:'Dashboard',icon:LayoutDashboard},{path:'/leads',label:'Leads',icon:UsersRound},{path:'/pipeline',label:'Pipeline',icon:Columns3},{path:'/follow-ups',label:'Follow-ups',icon:Clock3},{path:'/calendar',label:'Calendar',icon:CalendarDays},{path:'/reports',label:'Reports',icon:ChartNoAxesCombined},{path:'/import',label:'Import leads',icon:ArrowDownToLine},{path:'/team',label:'Team',icon:Users},{path:'/settings',label:'Settings',icon:Settings2}
 ];
 const standalone=location.protocol==='file:'||import.meta.env.VITE_LEADDESK_MODE==='demo';
 function route(){const p=(standalone?location.hash.slice(1):location.pathname).replace(/\/$/,'');return p===''?'/dashboard':p;}
